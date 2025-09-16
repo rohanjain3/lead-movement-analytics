@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Tech Genius Sales Dashboard</title>
+<script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+<style>
+  /* Tech Genius theme */
+  body {
+    background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+    color: #00ffc8;
+    font-family: 'Fira Mono', monospace, Consolas, monospace;
+    margin: 0;
+    padding: 20px;
+    overflow-x: hidden;
+  }
+  h1 {
+    text-align: center;
+    font-weight: 900;
+    font-size: 2.8rem;
+    letter-spacing: 2px;
+    margin-bottom: 15px;
+    text-shadow: 0 0 12px #00ffc8, 0 0 24px #00ffc8, 0 0 48px #00ffc8;
+    user-select: none;
+  }
+  .upload-box {
+    text-align: center;
+    margin-bottom: 30px;
+  }
+  label {
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: #00ffc8;
+  }
+  #fileInput {
+    margin-left: 10px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    border: none;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #status {
+    margin-left: 12px;
+    font-weight: 600;
+    color: #00ffb0;
+  }
+  #dashboard {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+    gap: 28px;
+    padding-bottom: 40px;
+  }
+  .chart-box {
+    background: rgba(20, 30, 45, 0.85);
+    border-radius: 18px;
+    padding: 20px;
+    box-shadow: 0 8px 20px #00ffc8aa;
+    transition: box-shadow 0.3s ease;
+    height: 460px;
+    overflow-y: auto;
+  }
+  .chart-box:hover {
+    box-shadow: 0 12px 40px #00ffd4ff;
+  }
+  /* Scrollbar for chart container */
+  .chart-box::-webkit-scrollbar {
+    width: 8px;
+  }
+  .chart-box::-webkit-scrollbar-track {
+    background: #1f2a33;
+    border-radius: 10px;
+  }
+  .chart-box::-webkit-scrollbar-thumb {
+    background: #00ffc8;
+    border-radius: 10px;
+  }
+  /* Responsive tweaks */
+  @media(max-width: 480px) {
+    .chart-box {
+      height: 380px;
+    }
+  }
+</style>
+</head>
+<body>
+<h1>Tech Genius Sales Dashboard</h1>
+<div class="upload-box">
+  <label for="fileInput">Upload Sales Data (JSON):</label>
+  <input type="file" id="fileInput" accept=".json" />
+  <span id="status"></span>
+</div>
+<div id="dashboard"></div>
+
+<script>
+function groupBy(array, key) {
+  return array.reduce((acc, obj) => {
+    let val = obj[key] || "Unknown";
+    acc[val] = acc[val] ? acc[val] + 1 : 1;
+    return acc;
+  }, {});
+}
+
+function daysSince(dateStr) {
+  if (!dateStr) return Infinity;
+  let date = new Date(dateStr);
+  if (isNaN(date)) return Infinity;
+  let now = new Date();
+  return Math.floor((now - date) / (1000 * 60 * 60 * 24));
+}
+
+document.getElementById('fileInput').addEventListener('change', function(evt) {
+  let file = evt.target.files[0];
+  if (!file) return;
+  let reader = new FileReader();
+  reader.onload = function(event) {
+    let json = [];
+    try {
+      json = JSON.parse(event.target.result);
+      if (!Array.isArray(json)) json = [json];
+      document.getElementById('status').textContent = '✔ Data loaded!';
+      createDashboard(json);
+    } catch (e) {
+      document.getElementById('status').textContent = '✘ Invalid JSON file.';
+    }
+  };
+  reader.readAsText(file);
+});
+
+function createDashboard(data) {
+  const dashboard = document.getElementById('dashboard');
+  dashboard.innerHTML = '';
+
+  // 1. Funnel Stage Distribution - Bar + Pie
+  let stages = groupBy(data, "Sales Stage");
+  let stageNames = Object.keys(stages);
+  let stageCounts = Object.values(stages);
+
+  let stageBox = document.createElement('div');
+  stageBox.className = 'chart-box';
+  dashboard.appendChild(stageBox);
+
+  let pieBox = document.createElement('div');
+  pieBox.className = 'chart-box';
+  dashboard.appendChild(pieBox);
+
+  Plotly.newPlot(stageBox, [{
+    x: stageNames, y: stageCounts, type: 'bar', marker: {color: '#00ffc8'}
+  }], {
+    title: 'Funnel Stage Distribution',
+    xaxis: {title: 'Sales Stage', tickangle: -30, color: '#00ffc8'},
+    yaxis: {title: 'Lead Count', color: '#00ffc8'},
+    paper_bgcolor: 'rgba(0, 0, 0, 0)',
+    plot_bgcolor: 'rgba(0, 0, 0, 0)'
+  }, {responsive: true, displayModeBar: false});
+
+  Plotly.newPlot(pieBox, [{
+    labels: stageNames,
+    values: stageCounts,
+    type: 'pie',
+    textinfo: 'label+percent',
+    hole: 0.4,
+    marker: {colors: ['#00ffc8','#05a79a','#008080','#00bfa5','#00c4b4','#00dfa6']}
+  }], {
+    title: 'Funnel Stage Distribution (Pie)',
+    paper_bgcolor: 'rgba(0, 0, 0, 0)',
+  }, {responsive: true, displayModeBar: false});
+
+
+  // 2. Conversion Rate by Stage - Bar + Line
+  let conversionRates = [];
+  for (let i = 1; i < stageNames.length; i++) {
+    let from = stageCounts[i - 1] || 0, to = stageCounts[i] || 0;
+    conversionRates.push(from > 0 ? Math.round((to / from) * 100) : 0);
+  }
+  let crStages = stageNames.slice(1);
+
+  let crBarBox = document.createElement('div');
+  crBarBox.className = 'chart-box';
+  dashboard.appendChild(crBarBox);
+
+  let crLineBox = document.createElement('div');
+  crLineBox.className = 'chart-box';
+  dashboard.appendChild(crLineBox);
+
+  Plotly.newPlot(crBarBox, [{
+    x: crStages, y: conversionRates, type: 'bar', marker: {color: '#05a79a'}
+  }], {
+    title: 'Conversion Rate by Stage (%)',
+    xaxis: {title: 'Target Stage', color: '#00ffc8'},
+    yaxis: {title: 'Conversion %', range: [0, 110], color: '#00ffc8'},
+    paper_bgcolor: 'rgba(0, 0, 0, 0)',
+    plot_bgcolor: 'rgba(0, 0, 0, 0)',
+    margin: {t: 60, b: 120}
+  }, {responsive: true, displayModeBar: false});
+
+  Plotly.newPlot(crLineBox, [{
+    x: crStages, y: conversionRates, mode: 'lines+markers',
+    line: {color: '#05a79a'}, marker: {size: 10, color: '#05a79a'}
+  }], {
+    title: 'Conversion Rate by Stage (Line Chart)',
+    xaxis: {title: 'Target Stage', color: '#00ffc8'},
+    yaxis: {title: 'Conversion %', range: [0, 110], color: '#00ffc8'},
+    paper_bgcolor: 'rgba(0, 0, 0, 0)',
+    plot_bgcolor: 'rgba(0, 0, 0, 0)',
+    margin: {t: 60, b: 80}
+  }, {responsive: true, displayModeBar: false});
+
+
+  // 3. Stuck Leads (>7 Days) - Bar + Funnel
+  let stuck = data.filter(l => daysSince(l["Stage Update Date"]) > 7);
+  let stuckPerStage = groupBy(stuck, "Sales Stage");
+  let stuckNames = Object.keys(stuckPerStage);
+  let stuckCounts = Object.values(stuckPerStage);
+
+  let stuckBarBox = document.createElement('div');
+  stuckBarBox.className = 'chart-box';
+  dashboard.appendChild(stuckBarBox);
+
+  let stuckFunnelBox = document.createElement('div');
+  stuckFunnelBox.className = 'chart-box';
+  dashboard.appendChild(stuckFunnelBox);
+
+  Plotly.newPlot(stuckBarBox, [{
+    x: stuckNames, y: stuckCounts, type: 'bar', marker: {color: '#ff4081'}
+  }], {
+    title: 'Stuck Leads by Stage (>7 days) - Bar',
+    xaxis: {title: 'Sales Stage', tickangle: -30, color: '#00ffc8'},
+    yaxis: {title: 'Stuck Lead Count', color: '#00ffc8'},
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    plot_bgcolor: 'rgba(0,0,0,0)',
+    margin: {t: 60, b: 120}
+  }, {responsive: true, displayModeBar: false});
+
+  Plotly.newPlot(stuckFunnelBox, [{
+    type: 'funnel',
+    y: stuckNames,
+    x: stuckCounts,
+    textinfo: 'value+percent initial',
+    marker: {color: '#ff4081'}
+  }], {
+    title: 'Stuck Leads by Stage (>7 days) - Funnel',
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    margin: {t: 60}
+  }, {responsive: true, displayModeBar: false});
+
+
+  // 4. Counselor Conversion Leaderboard - Bar + Horizontal Bar
+  let counselorGroup = {};
+  data.forEach(lead => {
+    let c = lead.Counselor || "Unknown";
+    counselorGroup[c] = counselorGroup[c] || {total: 0, enrolled: 0};
+    counselorGroup[c].total++;
+    if ((lead["Status/Temperament"] || "").toLowerCase() === "enrolled") counselorGroup[c].enrolled++;
+  });
+  let counselors = Object.keys(counselorGroup);
+  let crLeaderboard = counselors.map(c => {
+    let v = counselorGroup[c];
+    return Math.round((v.enrolled / v.total) * 100);
+  });
+
+  let barCounselorBox = document.createElement('div');
+  barCounselorBox.className = 'chart-box';
+  dashboard.appendChild(barCounselorBox);
+
+  let horBarCounselorBox = document.createElement('div');
+  horBarCounselorBox.className = 'chart-box';
+  dashboard.appendChild(horBarCounselorBox);
+
+  Plotly.newPlot(barCounselorBox, [{
+    x: counselors, y: crLeaderboard, type: 'bar', marker: {color: '#00c853'}
+  }], {
+    title: 'Counselor Conversion Leaderboard (%) - Bar',
+    xaxis: {title: 'Counselor', tickangle: -45, color: '#00ffc8'},
+    yaxis: {title: 'Conversion %', range: [0, 110], color: '#00ffc8'},
+    margin: {t: 60, b: 120},
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    plot_bgcolor: 'rgba(0,0,0,0)'
+  }, {responsive: true, displayModeBar: false});
+
+  Plotly.newPlot(horBarCounselorBox, [{
+    x: crLeaderboard, y: counselors, type: 'bar', orientation: 'h', marker: {color: '#00c853'}
+  }], {
+    title: 'Counselor Conversion Leaderboard (%) - Horizontal Bar',
+    xaxis: {title: 'Conversion %', range: [0, 110], color: '#00ffc8'},
+    yaxis: {title: 'Counselor', color: '#00ffc8'},
+    margin: {t: 60, r: 50},
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    plot_bgcolor: 'rgba(0,0,0,0)'
+  }, {responsive: true, displayModeBar: false});
+
+
+  // 5. Lead Trend by Country - Bar + Map
+  let countryGroup = groupBy(data, "Country");
+  let countries = Object.keys(countryGroup);
+  let counts = Object.values(countryGroup);
+
+  let countryBarBox = document.createElement('div');
+  countryBarBox.className = 'chart-box';
+  dashboard.appendChild(countryBarBox);
+
+  let countryMapBox = document.createElement('div');
+  countryMapBox.className = 'chart-box';
+  dashboard.appendChild(countryMapBox);
+
+  Plotly.newPlot(countryBarBox, [{
+    x: countries, y: counts, type: 'bar', marker: {color: '#00b8d4'}
+  }], {
+    title: 'Lead Distribution by Country - Bar',
+    xaxis: {title: 'Country', tickangle: -30, color: '#00ffc8'},
+    yaxis: {title: 'Lead Count', color: '#00ffc8'},
+    margin: {t: 60, b: 120},
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    plot_bgcolor: 'rgba(0,0,0,0)'
+  }, {responsive: true, displayModeBar: false});
+
+  Plotly.newPlot(countryMapBox, [{
+    type: 'choropleth',
+    locations: countries,
+    locationmode: 'country names',
+    z: counts,
+    colorscale: 'Blues',
+    colorbar: {title: 'Lead Count', tickfont: {color: '#00ffc8'}},
+    text: countries.map(c => c + ': ' + countryGroup[c]),
+  }], {
+    title: 'Lead Distribution by Country - Map',
+    geo: {
+      projection: {type: 'natural earth'},
+      showframe: false,
+      showcountries: true,
+      bgcolor: 'rgba(0,0,0,0)'
+    },
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    margin: {t: 60}
+  }, {responsive: true, displayModeBar: false});
+}
+</script>
+
+</body>
+</html>
